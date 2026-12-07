@@ -30,6 +30,11 @@ import com.google.maps.android.compose.rememberCameraPositionState
 import com.univpm.fitquest.R
 import com.univpm.fitquest.data.local.entity.RoutePointEntity
 
+/**
+ * Mappa che mostra il percorso salvato di un allenamento (usata nella card "Ultimo allenamento"
+ * in Home e nella schermata di dettaglio). Calcola automaticamente i bounds geografici
+ * ([LatLngBounds]) per inquadrare l'intero tracciato con marker di partenza e arrivo.
+ */
 @Composable
 fun WorkoutRouteMap(
     routePoints: List<RoutePointEntity>,
@@ -100,6 +105,7 @@ private fun SavedRouteMap(
         )
     }
 
+    // Inquadra automaticamente tutti i punti del percorso (o fa zoom sul punto singolo) appena cambiano.
     LaunchedEffect(points) {
         if (points.size == 1) {
             val singlePoint: LatLng = points.first()

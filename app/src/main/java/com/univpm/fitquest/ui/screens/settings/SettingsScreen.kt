@@ -276,6 +276,10 @@ internal data class SettingsInputResult<T>(
     val error: SettingsInputError? = null,
 )
 
+/**
+ * Valida il peso corporeo inserito dall'utente (accetta sia virgola sia punto decimale)
+ * verificando che sia un numero finito compreso tra 20 e 300 kg.
+ */
 internal fun parseBodyWeightKgInput(input: String): SettingsInputResult<Double> {
     if (input.isBlank()) return SettingsInputResult(error = SettingsInputError.Required)
     val value = input.toFiniteDecimalOrNull()
@@ -286,6 +290,10 @@ internal fun parseBodyWeightKgInput(input: String): SettingsInputResult<Double> 
     }
 }
 
+/**
+ * Valida l'obiettivo settimanale in km: se il campo viene lasciato vuoto mantiene [currentValue],
+ * altrimenti richiede un numero finito >= 0.
+ */
 internal fun parseWeeklyGoalKmInput(
     input: String,
     currentValue: Double,

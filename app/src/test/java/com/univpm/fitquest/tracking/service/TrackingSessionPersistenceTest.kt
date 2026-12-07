@@ -21,7 +21,6 @@ class TrackingSessionPersistenceTest {
         assertEquals(60_000L, workout.durationMillis)
         assertEquals(300.0, workout.distanceMeters, 0.0)
         assertEquals(5.0, workout.averageSpeedMetersPerSecond, 0.0)
-        assertEquals(true, workout.isCompleted)
     }
 
     @Test

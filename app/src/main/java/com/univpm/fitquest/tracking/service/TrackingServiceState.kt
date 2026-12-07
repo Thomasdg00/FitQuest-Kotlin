@@ -7,7 +7,6 @@ enum class TrackingLifecycleState {
     Running,
     Paused,
     Stopping,
-    SaveFailed,
 }
 
 data class TrackingServiceState(
@@ -15,8 +14,6 @@ data class TrackingServiceState(
     val sport: Sport? = null,
     val elapsedMillis: Long = 0L,
     val distanceMeters: Double = 0.0,
-    val latestLatitude: Double? = null,
-    val latestLongitude: Double? = null,
     val currentSpeedMetersPerSecond: Float? = null,
     val currentAltitudeMeters: Double? = null,
     val routePoints: List<InMemoryRoutePoint> = emptyList(),

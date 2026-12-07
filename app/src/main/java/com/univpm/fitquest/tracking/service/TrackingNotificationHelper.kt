@@ -10,6 +10,10 @@ import androidx.core.app.NotificationCompat
 import com.univpm.fitquest.R
 import com.univpm.fitquest.ui.resources.getSportName
 
+/**
+ * Crea il canale di notifica a bassa priorità (senza suono/vibrazione) e costruisce la notifica
+ * persistente del foreground service con le azioni contestuali (Pausa/Riprendi e Stop).
+ */
 class TrackingNotificationHelper(private val context: Context) {
     fun createChannel() {
         val channel = NotificationChannel(
@@ -21,6 +25,10 @@ class TrackingNotificationHelper(private val context: Context) {
         notificationManager.createNotificationChannel(channel)
     }
 
+    /**
+     * Costruisce la notifica per lo stato corrente, aggiungendo i pulsanti azione tramite
+     * PendingIntent indirizzati direttamente a [TrackingService].
+     */
     fun buildNotification(state: TrackingServiceState): Notification {
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_menu_mylocation)
@@ -52,24 +60,6 @@ class TrackingNotificationHelper(private val context: Context) {
                 )
                 builder.addAction(stopAction())
             }
-            TrackingLifecycleState.SaveFailed -> {
-                builder.addAction(
-                    notificationAction(
-                        TrackingService.ACTION_RETRY_SAVE,
-                        context.getString(R.string.track_retry_save),
-                        REQUEST_RETRY_SAVE,
-                        android.R.drawable.ic_popup_sync,
-                    ),
-                )
-                builder.addAction(
-                    notificationAction(
-                        TrackingService.ACTION_DISCARD_FAILED_SAVE,
-                        context.getString(R.string.track_discard_workout),
-                        REQUEST_DISCARD_FAILED_SAVE,
-                        android.R.drawable.ic_menu_delete,
-                    ),
-                )
-            }
             TrackingLifecycleState.Stopping,
             TrackingLifecycleState.Idle,
             -> Unit
@@ -85,7 +75,6 @@ class TrackingNotificationHelper(private val context: Context) {
             TrackingLifecycleState.Running -> context.getString(R.string.notification_sport_active, sportText)
             TrackingLifecycleState.Paused -> context.getString(R.string.notification_sport_paused, sportText)
             TrackingLifecycleState.Stopping -> context.getString(R.string.notification_sport_saving, sportText)
-            TrackingLifecycleState.SaveFailed -> context.getString(R.string.notification_sport_save_failed, sportText)
             TrackingLifecycleState.Idle -> sportText
         }
     }
@@ -119,7 +108,5 @@ class TrackingNotificationHelper(private val context: Context) {
         const val REQUEST_PAUSE = 2001
         const val REQUEST_RESUME = 2002
         const val REQUEST_STOP = 2003
-        const val REQUEST_RETRY_SAVE = 2004
-        const val REQUEST_DISCARD_FAILED_SAVE = 2005
     }
 }

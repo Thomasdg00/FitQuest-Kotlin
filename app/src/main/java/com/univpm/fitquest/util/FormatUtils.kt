@@ -1,11 +1,7 @@
 package com.univpm.fitquest.util
 
-import android.text.format.DateFormat
-import java.time.chrono.IsoChronology
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
-import java.time.format.DateTimeFormatterBuilder
-import java.time.format.FormatStyle
 import java.util.Locale
 
 object FormatUtils {
@@ -51,20 +47,11 @@ object FormatUtils {
     fun formatWholeNumber(value: Double): String = String.format(locale, "%.0f", value.coerceAtLeast(0.0))
     fun formatTemperatureCelsius(value: Double): String = String.format(locale, "%.1f", value)
 
-    fun formatCurrentDate(): String = runCatching {
-        val pattern = runCatching {
-            DateFormat.getBestDateTimePattern(locale, "EEEEMMMMd")
-        }.getOrNull()?.takeIf(String::isNotBlank) ?: localizedDatePatternWithoutYear()
-        ZonedDateTime.now().format(DateTimeFormatter.ofPattern(pattern, locale))
-    }.getOrDefault("")
-
-    private fun localizedDatePatternWithoutYear(): String =
-        DateTimeFormatterBuilder.getLocalizedDateTimePattern(
-            FormatStyle.FULL,
-            null,
-            IsoChronology.INSTANCE,
-            locale,
-        ).replace(Regex("""[,\s]*y+[,\s]*"""), " ").trim()
+    /**
+     * Formatta la data odierna in italiano senza anno (es. "lunedì 7 dicembre").
+     */
+    fun formatCurrentDate(): String =
+        ZonedDateTime.now().format(DateTimeFormatter.ofPattern("EEEE d MMMM", locale))
 }
 
 data class FormattedDistance(

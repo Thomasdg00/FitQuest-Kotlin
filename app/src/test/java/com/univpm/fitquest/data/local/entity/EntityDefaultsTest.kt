@@ -11,7 +11,6 @@ class EntityDefaultsTest {
         val workout = WorkoutEntity(sport = Sport.Running.routeValue, startedAtMillis = 1_000L)
         assertEquals(0L, workout.id)
         assertEquals(0L, workout.durationMillis)
-        assertEquals(false, workout.isCompleted)
     }
 
     @Test

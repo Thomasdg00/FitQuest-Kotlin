@@ -11,10 +11,14 @@ import com.univpm.fitquest.data.repository.GoalRepository
 import com.univpm.fitquest.data.repository.UserSettingsRepository
 import com.univpm.fitquest.data.repository.WeatherRepository
 import com.univpm.fitquest.data.repository.WorkoutRepository
-import com.univpm.fitquest.tracking.location.FusedPreviewLocationProvider
 import retrofit2.Retrofit
 import retrofit2.converter.moshi.MoshiConverterFactory
 
+/**
+ * Contenitore manuale di Dependency Injection a livello di applicazione (creato in [FitQuestApplication]).
+ * Istanzia in modo lazy e condiviso il database Room, i Repository, il client Retrofit/Moshi
+ * per Open-Meteo e il [FusedLocationProviderClient]. Accetta un [databaseOverride] nei test strumentati.
+ */
 class AppContainer internal constructor(
     val context: Context,
     databaseOverride: FitQuestDatabase? = null,
@@ -58,10 +62,6 @@ class AppContainer internal constructor(
 
     val fusedLocationClient: FusedLocationProviderClient by lazy {
         LocationServices.getFusedLocationProviderClient(context)
-    }
-
-    val previewLocationProvider: FusedPreviewLocationProvider by lazy {
-        FusedPreviewLocationProvider(fusedLocationClient)
     }
 
     companion object {

@@ -40,7 +40,6 @@ import androidx.compose.ui.unit.dp
 import com.univpm.fitquest.R
 import com.univpm.fitquest.data.local.entity.WorkoutEntity
 import com.univpm.fitquest.domain.model.Sport
-import com.univpm.fitquest.ui.components.formatChartMeters
 import com.univpm.fitquest.ui.components.formatChartPace
 import com.univpm.fitquest.ui.components.LineChartPoint
 import com.univpm.fitquest.ui.components.SimpleLineChart
@@ -156,7 +155,7 @@ fun WorkoutDetailScreen(
                         String.format(
                             Locale.ITALIAN,
                             elevationPattern,
-                            formatChartMeters(value),
+                            FormatUtils.formatWholeNumber(value),
                         )
                     },
                     lineColor = MaterialTheme.colorScheme.tertiary,

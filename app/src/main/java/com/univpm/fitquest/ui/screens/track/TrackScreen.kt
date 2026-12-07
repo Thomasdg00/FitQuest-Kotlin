@@ -1,6 +1,7 @@
 package com.univpm.fitquest.ui.screens.track
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
@@ -31,17 +32,22 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import com.google.android.gms.location.FusedLocationProviderClient
 import com.univpm.fitquest.domain.model.Sport
-import com.univpm.fitquest.tracking.location.FusedPreviewLocationProvider
-import com.univpm.fitquest.tracking.permissions.isNotificationPermissionRequired
 import com.univpm.fitquest.tracking.service.TrackingLifecycleState
 import com.univpm.fitquest.viewmodel.TrackViewModel
 
+/**
+ * Schermata di tracciamento allenamento: combina [LiveRouteMap] sullo sfondo con una card
+ * inferiore che cambia contenuto in base a [TrackingLifecycleState] (selezione sport e richiesta
+ * permessi in `Idle`, metriche live e controlli Pausa/Riprendi/Stop durante la sessione).
+ */
+@SuppressLint("MissingPermission")
 @Composable
 fun TrackScreen(
     initialSport: Sport = Sport.Walking,
     viewModel: TrackViewModel,
-    previewLocationProvider: FusedPreviewLocationProvider,
+    fusedLocationClient: FusedLocationProviderClient,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -58,26 +64,31 @@ fun TrackScreen(
     ) {
         permissionState = readTrackingPermissionState(context)
     }
-    val mapState by viewModel.mapState.collectAsState()
-    val panelState by viewModel.panelState.collectAsState()
+    val trackingState by viewModel.trackingState.collectAsState()
+    val previewLocation by viewModel.previewLocation.collectAsState()
 
     val canStartTracking = permissionState.foregroundLocationGranted &&
         permissionState.notificationPermissionGranted
 
     var localSport by rememberSaveable(initialSport) { mutableStateOf(initialSport) }
-    val activeSport = panelState.sport ?: localSport
+    val activeSport = trackingState.sport ?: localSport
 
+    // Appena il permesso di posizione è attivo, legge l'ultima posizione nota per centrare la mappa.
     LaunchedEffect(permissionState.foregroundLocationGranted) {
         if (permissionState.foregroundLocationGranted) {
-            viewModel.setInitialPreviewLocation(previewLocationProvider.currentPreviewLocation())
+            fusedLocationClient.lastLocation.addOnSuccessListener { location ->
+                if (location != null) {
+                    viewModel.setInitialPreviewLocation(PreviewLocation(location.latitude, location.longitude))
+                }
+            }
         }
     }
 
     Box(modifier = modifier.fillMaxSize()) {
         LiveRouteMap(
-            routePoints = mapState.routePoints,
-            lifecycleState = mapState.lifecycleState,
-            previewLocation = mapState.previewLocation,
+            routePoints = trackingState.routePoints,
+            lifecycleState = trackingState.lifecycleState,
+            previewLocation = previewLocation,
             locationPermissionGranted = permissionState.foregroundLocationGranted,
             modifier = Modifier.fillMaxSize(),
         )
@@ -99,7 +110,7 @@ fun TrackScreen(
                     .verticalScroll(rememberScrollState())
                     .padding(20.dp),
             ) {
-                when (panelState.lifecycleState) {
+                when (trackingState.lifecycleState) {
                     TrackingLifecycleState.Idle -> IdleTrackingView(
                         activeSport = localSport,
                         canStartTracking = canStartTracking,
@@ -119,28 +130,23 @@ fun TrackScreen(
                             }
                         },
                         onStartTracking = { viewModel.startTracking(context, localSport) },
-                        errorMessage = panelState.errorMessage,
+                        errorMessage = trackingState.errorMessage,
                     )
                     TrackingLifecycleState.Paused -> ActiveTrackingView(
-                        panelState = panelState,
+                        state = trackingState,
                         fallbackSport = activeSport,
-                        elapsedMillis = viewModel.elapsedMillis,
                         onPause = {},
                         onResume = { viewModel.resumeTracking(context) },
                         onStop = { viewModel.stopTracking(context) },
                     )
                     TrackingLifecycleState.Running,
                     TrackingLifecycleState.Stopping,
-                    TrackingLifecycleState.SaveFailed,
                     -> ActiveTrackingView(
-                        panelState = panelState,
+                        state = trackingState,
                         fallbackSport = activeSport,
-                        elapsedMillis = viewModel.elapsedMillis,
                         onPause = { viewModel.pauseTracking(context) },
                         onResume = { viewModel.resumeTracking(context) },
                         onStop = { viewModel.stopTracking(context) },
-                        onRetrySave = { viewModel.retrySave(context) },
-                        onDiscardFailedSave = { viewModel.discardFailedSave(context) },
                     )
                 }
             }
@@ -155,7 +161,7 @@ internal data class TrackingPermissionState(
 )
 
 private fun readTrackingPermissionState(context: Context): TrackingPermissionState {
-    val notificationRequired = isNotificationPermissionRequired(Build.VERSION.SDK_INT)
+    val notificationRequired = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
     return TrackingPermissionState(
         foregroundLocationGranted = context.hasPermission(Manifest.permission.ACCESS_COARSE_LOCATION) ||
             context.hasPermission(Manifest.permission.ACCESS_FINE_LOCATION),

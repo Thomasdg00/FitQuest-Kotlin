@@ -1,7 +1,6 @@
 package com.univpm.fitquest.viewmodel
 
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.univpm.fitquest.data.local.entity.WorkoutEntity
 import com.univpm.fitquest.data.repository.WorkoutRepository
@@ -9,7 +8,6 @@ import com.univpm.fitquest.domain.model.Sport
 import java.time.Instant
 import java.time.YearMonth
 import java.time.ZoneId
-import java.util.Calendar
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
@@ -42,6 +40,10 @@ data class MonthlyTrendSegmentUi(
     val distanceKm: Double,
 )
 
+/**
+ * ViewModel delle statistiche: trasforma la lista reattiva degli allenamenti Room in riepiloghi
+ * settimanali e mensili, ripartizione settimanale per sport e trend del mese corrente.
+ */
 class StatsViewModel(workoutRepository: WorkoutRepository) : ViewModel() {
     val uiState: StateFlow<StatsUiState> = workoutRepository.observeWorkouts()
         .map { workouts -> workouts.toStatsUiState() }
@@ -50,24 +52,14 @@ class StatsViewModel(workoutRepository: WorkoutRepository) : ViewModel() {
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = StatsUiState(),
     )
-
-    class Factory(
-        private val workoutRepository: WorkoutRepository,
-    ) : ViewModelProvider.Factory {
-        @Suppress("UNCHECKED_CAST")
-        override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return StatsViewModel(workoutRepository) as T
-        }
-    }
 }
 
 private fun List<WorkoutEntity>.toStatsUiState(): StatsUiState {
-    val completed = filter { it.isCompleted }
     val now = System.currentTimeMillis()
     val weekStart = startOfWeekMillis(now)
     val monthStart = startOfMonthMillis(now)
-    val weeklyWorkouts = completed.filter { it.startedAtMillis in weekStart..now }
-    val monthlyWorkouts = completed.filter { it.startedAtMillis in monthStart..now }
+    val weeklyWorkouts = filter { it.startedAtMillis in weekStart..now }
+    val monthlyWorkouts = filter { it.startedAtMillis in monthStart..now }
 
     return StatsUiState(
         weekly = weeklyWorkouts.toPeriodStats(),
@@ -82,6 +74,10 @@ private fun List<WorkoutEntity>.toStatsUiState(): StatsUiState {
     )
 }
 
+/**
+ * Suddivide gli allenamenti del mese corrente in blocchi fissi di 7 giorni (1–7, 8–14, ...,
+ * fino al blocco che contiene oggi) sommando i km percorsi in ciascuna fascia per il grafico a barre.
+ */
 internal fun monthlyDistanceTrend(
     workouts: List<WorkoutEntity>,
     nowMillis: Long,
@@ -92,7 +88,7 @@ internal fun monthlyDistanceTrend(
     val totalsMeters = DoubleArray(((now.dayOfMonth - 1) / 7) + 1)
 
     workouts.asSequence()
-        .filter { it.isCompleted && it.startedAtMillis <= nowMillis }
+        .filter { it.startedAtMillis <= nowMillis }
         .map { it to Instant.ofEpochMilli(it.startedAtMillis).atZone(zoneId).toLocalDate() }
         .filter { (_, date) -> YearMonth.from(date) == currentMonth }
         .forEach { (workout, date) -> totalsMeters[(date.dayOfMonth - 1) / 7] += workout.distanceMeters }
@@ -119,25 +115,13 @@ private fun List<WorkoutEntity>.distanceKmForSport(sport: Sport): Double {
     return filter { it.sport == sport.routeValue }.sumOf { it.distanceMeters } / 1_000.0
 }
 
-private fun startOfWeekMillis(nowMillis: Long): Long {
-    return Calendar.getInstance().apply {
-        timeInMillis = nowMillis
-        firstDayOfWeek = Calendar.MONDAY
-        set(Calendar.DAY_OF_WEEK, Calendar.MONDAY)
-        set(Calendar.HOUR_OF_DAY, 0)
-        set(Calendar.MINUTE, 0)
-        set(Calendar.SECOND, 0)
-        set(Calendar.MILLISECOND, 0)
-    }.timeInMillis
-}
-
-private fun startOfMonthMillis(nowMillis: Long): Long {
-    return Calendar.getInstance().apply {
-        timeInMillis = nowMillis
-        set(Calendar.DAY_OF_MONTH, 1)
-        set(Calendar.HOUR_OF_DAY, 0)
-        set(Calendar.MINUTE, 0)
-        set(Calendar.SECOND, 0)
-        set(Calendar.MILLISECOND, 0)
-    }.timeInMillis
-}
+private fun startOfMonthMillis(
+    nowMillis: Long,
+    zoneId: ZoneId = ZoneId.systemDefault(),
+): Long = Instant.ofEpochMilli(nowMillis)
+    .atZone(zoneId)
+    .toLocalDate()
+    .withDayOfMonth(1)
+    .atStartOfDay(zoneId)
+    .toInstant()
+    .toEpochMilli()

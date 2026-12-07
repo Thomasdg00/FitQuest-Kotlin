@@ -13,6 +13,13 @@ data class WorkoutRouteChartsUi(
     val elevationPoints: List<ChartPointUi> = emptyList(),
 )
 
+/**
+ * Costruisce le due serie di punti per i grafici della schermata di dettaglio:
+ * - **Passo nel tempo (`pacePoints`)**: x = minuti dall'inizio, y = passo in min/km (`1000 / speed / 60`),
+ *   escludendo campioni fermi o quasi fermi (`speed <= 0.1 m/s`) che produrrebbero valori infiniti.
+ * - **Profilo altimetrico (`elevationPoints`)**: x = distanza cumulativa in km calcolata con
+ *   [Location.distanceBetween] tra punti consecutivi, y = altitudine in metri.
+ */
 fun buildWorkoutRouteCharts(routePoints: List<RoutePointEntity>): WorkoutRouteChartsUi {
     val sortedPoints = routePoints.sortedBy { it.sequenceIndex }
     if (sortedPoints.size < 2) return WorkoutRouteChartsUi()

@@ -13,6 +13,11 @@ import com.univpm.fitquest.data.local.entity.RoutePointEntity
 import com.univpm.fitquest.data.local.entity.UserSettingsEntity
 import com.univpm.fitquest.data.local.entity.WorkoutEntity
 
+/**
+ * Database locale Room (`fitquest.db`) contenente allenamenti, punti GPS del percorso,
+ * obiettivi settimanali per sport e impostazioni utente.
+ * Implementa un singleton thread-safe (double-checked locking) per evitare istanze duplicate.
+ */
 @Database(
     entities = [
         WorkoutEntity::class,

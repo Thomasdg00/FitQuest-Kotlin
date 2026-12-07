@@ -49,7 +49,6 @@ class HistoryDetailDeleteTest {
                     endedAtMillis = 61_000L,
                     durationMillis = 60_000L,
                     distanceMeters = 100.0,
-                    isCompleted = true,
                 ),
                 routePoints = listOf(
                     routePoint(sequenceIndex = 0, latitude = 43.60, recordedAtMillis = 2_000L),

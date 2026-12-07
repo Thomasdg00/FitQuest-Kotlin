@@ -9,6 +9,10 @@ import com.univpm.fitquest.data.local.entity.RoutePointEntity
 import com.univpm.fitquest.data.local.entity.WorkoutEntity
 import kotlinx.coroutines.flow.Flow
 
+/**
+ * DAO per gli allenamenti. Espone query reattive via [Flow] e garantisce il salvataggio
+ * atomico di allenamento + punti GPS tramite transazione SQLite.
+ */
 @Dao
 abstract class WorkoutDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -17,6 +21,11 @@ abstract class WorkoutDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     protected abstract suspend fun insertRoutePoints(points: List<RoutePointEntity>)
 
+    /**
+     * Inserisce prima il [WorkoutEntity] per ottenere l'ID autogenerato, poi assegna quell'ID
+     * a tutti i [RoutePointEntity] e li salva nella stessa transazione: se fallisce un inserimento
+     * viene eseguito il rollback completo (nessun dato orfano).
+     */
     @Transaction
     open suspend fun insertWithRoutePoints(
         workout: WorkoutEntity,

@@ -19,9 +19,13 @@ import com.google.maps.android.compose.MapProperties
 import com.google.maps.android.compose.MapUiSettings
 import com.google.maps.android.compose.Polyline
 import com.google.maps.android.compose.rememberCameraPositionState
-import com.univpm.fitquest.tracking.location.PreviewLocation
 import com.univpm.fitquest.tracking.service.InMemoryRoutePoint
 import com.univpm.fitquest.tracking.service.TrackingLifecycleState
+
+data class PreviewLocation(
+    val latitude: Double,
+    val longitude: Double,
+)
 
 private val fallbackMapCameraTarget = RouteMapCameraTarget(
     latitude = 43.6168,
@@ -37,6 +41,12 @@ internal data class RouteMapCameraTarget(
     fun toLatLng(): LatLng = LatLng(latitude, longitude)
 }
 
+/**
+ * Determina il target iniziale della camera su Google Maps con priorità:
+ * 1. ultimo punto del percorso attivo (zoom 16),
+ * 2. posizione di anteprima dell'utente (zoom 16),
+ * 3. coordinate di fallback su Ancona (zoom 12) se non c'è ancora posizione.
+ */
 internal fun initialRouteMapCameraTarget(
     routePoints: List<InMemoryRoutePoint>,
     previewLocation: PreviewLocation?,
@@ -70,6 +80,12 @@ internal fun latestPointToFollow(
     latestPoint: LatLng?,
 ): LatLng? = latestPoint?.takeIf { lifecycleState == TrackingLifecycleState.Running }
 
+/**
+ * Mappa Google Maps a schermo intero per il tracking live:
+ * - centra la camera una sola volta sulla posizione di anteprima appena il permesso viene concesso;
+ * - durante lo stato [TrackingLifecycleState.Running] segue automaticamente l'ultimo punto GPS
+ *   e disegna la [Polyline] del percorso percorso fino a quel momento.
+ */
 @Composable
 fun LiveRouteMap(
     routePoints: List<InMemoryRoutePoint>,

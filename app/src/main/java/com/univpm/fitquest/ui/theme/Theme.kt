@@ -41,7 +41,6 @@ fun FitQuestTheme(
 
     MaterialTheme(
         colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme,
-        typography = Typography,
         content = content,
     )
 }

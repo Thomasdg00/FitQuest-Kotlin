@@ -1,7 +1,6 @@
 package com.univpm.fitquest.ui.screens.track
 
 import com.google.android.gms.maps.model.LatLng
-import com.univpm.fitquest.tracking.location.PreviewLocation
 import com.univpm.fitquest.tracking.service.InMemoryRoutePoint
 import com.univpm.fitquest.tracking.service.TrackingLifecycleState
 import org.junit.Assert.assertEquals

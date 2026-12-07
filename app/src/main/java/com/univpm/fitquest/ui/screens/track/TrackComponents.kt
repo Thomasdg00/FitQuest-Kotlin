@@ -19,10 +19,7 @@ import androidx.compose.material.icons.automirrored.outlined.DirectionsRun
 import androidx.compose.material.icons.automirrored.outlined.DirectionsWalk
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -33,13 +30,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -53,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import com.univpm.fitquest.R
 import com.univpm.fitquest.domain.model.Sport
 import com.univpm.fitquest.tracking.service.TrackingLifecycleState
+import com.univpm.fitquest.tracking.service.TrackingServiceState
 import com.univpm.fitquest.ui.resources.localizedName
 import com.univpm.fitquest.ui.resources.formatCaloriesMetric
 import com.univpm.fitquest.ui.resources.formatDistanceMetric
@@ -60,8 +52,6 @@ import com.univpm.fitquest.ui.resources.formatElevationMetric
 import com.univpm.fitquest.ui.resources.formatPaceMetric
 import com.univpm.fitquest.ui.resources.formatSpeedMetric
 import com.univpm.fitquest.util.FormatUtils
-import com.univpm.fitquest.viewmodel.TrackPanelUiState
-import kotlinx.coroutines.flow.StateFlow
 
 @Composable
 internal fun IdleTrackingView(
@@ -118,19 +108,15 @@ internal fun IdleTrackingView(
 
 @Composable
 internal fun ActiveTrackingView(
-    panelState: TrackPanelUiState,
+    state: TrackingServiceState,
     fallbackSport: Sport,
-    elapsedMillis: StateFlow<Long>,
     onPause: () -> Unit,
     onResume: () -> Unit,
     onStop: () -> Unit,
-    onRetrySave: () -> Unit = {},
-    onDiscardFailedSave: () -> Unit = {},
 ) {
-    val currentSport = panelState.sport ?: fallbackSport
+    val currentSport = state.sport ?: fallbackSport
     val sportAccentColor = currentSport.accentColor()
     val sportAccentContentColor = currentSport.accentContentColor()
-    var showDiscardDialog by remember { mutableStateOf(false) }
 
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Row(
@@ -156,18 +142,20 @@ internal fun ActiveTrackingView(
                 )
             }
 
-            TimerText(
-                elapsedMillis = elapsedMillis,
+            Text(
+                text = FormatUtils.formatDuration(state.elapsedMillis),
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
                 color = sportAccentColor,
             )
         }
 
         TrackingStatsPanel(
-            panelState = panelState,
+            state = state,
             currentSport = currentSport,
         )
 
-        panelState.errorMessage?.let { message ->
+        state.errorMessage?.let { message ->
             Text(
                 text = message,
                 style = MaterialTheme.typography.bodyMedium,
@@ -178,58 +166,14 @@ internal fun ActiveTrackingView(
         }
 
         TrackingControls(
-            lifecycleState = panelState.lifecycleState,
+            lifecycleState = state.lifecycleState,
             accentColor = sportAccentColor,
             accentContentColor = sportAccentContentColor,
             onPause = onPause,
             onResume = onResume,
             onStop = onStop,
-            onRetrySave = onRetrySave,
-            onDiscardFailedSave = { showDiscardDialog = true },
         )
     }
-
-    if (showDiscardDialog && panelState.lifecycleState == TrackingLifecycleState.SaveFailed) {
-        AlertDialog(
-            onDismissRequest = { showDiscardDialog = false },
-            title = { Text(stringResource(R.string.track_discard_confirm_title)) },
-            text = { Text(stringResource(R.string.track_discard_confirm_body)) },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showDiscardDialog = false
-                        onDiscardFailedSave()
-                    },
-                    colors = ButtonDefaults.textButtonColors(
-                        contentColor = MaterialTheme.colorScheme.error,
-                    ),
-                ) {
-                    Text(stringResource(R.string.track_discard_confirm))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDiscardDialog = false }) {
-                    Text(stringResource(R.string.cancel))
-                }
-            },
-        )
-    }
-}
-
-@Composable
-internal fun TimerText(
-    elapsedMillis: StateFlow<Long>,
-    color: Color,
-    modifier: Modifier = Modifier,
-) {
-    val value by elapsedMillis.collectAsState()
-    Text(
-        text = FormatUtils.formatDuration(value),
-        style = MaterialTheme.typography.headlineMedium,
-        fontWeight = FontWeight.Bold,
-        color = color,
-        modifier = modifier,
-    )
 }
 
 @Composable
@@ -290,11 +234,11 @@ internal fun SportSelector(
 
 @Composable
 internal fun TrackingStatsPanel(
-    panelState: TrackPanelUiState,
+    state: TrackingServiceState,
     currentSport: Sport,
 ) {
     val context = LocalContext.current
-    val speedMps = panelState.currentSpeedMetersPerSecond
+    val speedMps = state.currentSpeedMetersPerSecond
     val isCycling = currentSport == Sport.Cycling
     val speedOrPaceLabel = if (isCycling) stringResource(R.string.speed) else stringResource(R.string.pace)
     val speedOrPaceValue = if (isCycling) {
@@ -310,7 +254,7 @@ internal fun TrackingStatsPanel(
         ) {
             MetricItem(
                 label = stringResource(R.string.distance),
-                value = context.formatDistanceMetric(panelState.distanceMeters),
+                value = context.formatDistanceMetric(state.distanceMeters),
                 modifier = Modifier.weight(1f),
             )
             MetricItem(
@@ -320,14 +264,14 @@ internal fun TrackingStatsPanel(
             )
             MetricItem(
                 label = stringResource(R.string.calories),
-                value = context.formatCaloriesMetric(panelState.estimatedCaloriesKcal),
+                value = context.formatCaloriesMetric(state.estimatedCaloriesKcal),
                 modifier = Modifier.weight(1f),
             )
         }
 
         MetricItem(
             label = stringResource(R.string.live_elevation),
-            value = panelState.currentAltitudeMeters?.let(context::formatElevationMetric)
+            value = state.currentAltitudeMeters?.let(context::formatElevationMetric)
                 ?: stringResource(R.string.elevation_unavailable),
             modifier = Modifier.fillMaxWidth(),
         )
@@ -342,8 +286,6 @@ internal fun TrackingControls(
     onPause: () -> Unit,
     onResume: () -> Unit,
     onStop: () -> Unit,
-    onRetrySave: () -> Unit,
-    onDiscardFailedSave: () -> Unit,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -396,36 +338,6 @@ internal fun TrackingControls(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(stringResource(R.string.track_saving_activity))
-                }
-            }
-            TrackingLifecycleState.SaveFailed -> {
-                val retryText = stringResource(R.string.track_retry_save)
-                Button(
-                    onClick = onRetrySave,
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = accentColor,
-                        contentColor = accentContentColor,
-                    ),
-                ) {
-                    Icon(imageVector = Icons.Default.Refresh, contentDescription = null)
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(retryText)
-                }
-                val discardText = stringResource(R.string.track_discard_workout)
-                OutlinedButton(
-                    onClick = onDiscardFailedSave,
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        contentColor = MaterialTheme.colorScheme.error,
-                    ),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f)),
-                ) {
-                    Icon(imageVector = Icons.Outlined.Delete, contentDescription = null)
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(discardText)
                 }
             }
             TrackingLifecycleState.Idle -> Unit

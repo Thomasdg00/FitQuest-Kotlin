@@ -8,6 +8,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+/**
+ * Ponte singleton tra UI/ViewModel e [TrackingService]:
+ * invia i comandi di controllo tramite Intent (start, pause, resume, stop) ed espone
+ * lo stato live della sessione come [StateFlow] in sola lettura.
+ */
 object TrackingServiceController {
     private val mutableState = MutableStateFlow(TrackingServiceState())
     val state: StateFlow<TrackingServiceState> = mutableState.asStateFlow()
@@ -29,14 +34,6 @@ object TrackingServiceController {
 
     fun stopTracking(context: Context) {
         context.startService(serviceIntent(context, TrackingService.ACTION_STOP))
-    }
-
-    fun retrySave(context: Context) {
-        context.startService(serviceIntent(context, TrackingService.ACTION_RETRY_SAVE))
-    }
-
-    fun discardFailedSave(context: Context) {
-        context.startService(serviceIntent(context, TrackingService.ACTION_DISCARD_FAILED_SAVE))
     }
 
     internal fun updateState(state: TrackingServiceState) {

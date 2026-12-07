@@ -41,6 +41,12 @@ import com.univpm.fitquest.viewmodel.StatsViewModel
 import com.univpm.fitquest.viewmodel.TrackViewModel
 import com.univpm.fitquest.viewmodel.WorkoutDetailViewModel
 
+/**
+ * Grafo di navigazione principale dell'app con Jetpack Navigation Compose.
+ * Mostra la bottom bar solo sulle 4 destinazioni principali (Home, Track, Storico, Impostazioni)
+ * preservando lo stato dei tab con `saveState`/`restoreState`, mentre la nasconde sulle schermate
+ * secondarie (Statistiche e Dettaglio allenamento).
+ */
 @Composable
 fun FitQuestNavHost(
     appContainer: AppContainer,
@@ -99,24 +105,24 @@ fun FitQuestNavHost(
             modifier = Modifier.padding(innerPadding),
         ) {
             composable(FitQuestDestination.Home.route) {
-                val homeViewModel: HomeViewModel = viewModel(
-                    factory = HomeViewModel.Factory(
+                val homeViewModel: HomeViewModel = viewModel {
+                    HomeViewModel(
                         workoutRepository = appContainer.workoutRepository,
                         goalRepository = appContainer.goalRepository,
                         weatherRepository = appContainer.weatherRepository,
                         fusedLocationClient = appContainer.fusedLocationClient,
                         context = appContainer.context,
                     )
-                )
+                }
                 HomeScreen(
                     viewModel = homeViewModel,
                     onOpenStats = { navController.navigate(FitQuestDestination.Stats.route) },
                 )
             }
             composable(FitQuestDestination.History.route) {
-                val historyViewModel: HistoryViewModel = viewModel(
-                    factory = HistoryViewModel.Factory(appContainer.workoutRepository)
-                )
+                val historyViewModel: HistoryViewModel = viewModel {
+                    HistoryViewModel(appContainer.workoutRepository)
+                }
                 HistoryScreen(
                     viewModel = historyViewModel,
                     onOpenWorkout = { workoutId ->
@@ -125,11 +131,9 @@ fun FitQuestNavHost(
                 )
             }
             composable(FitQuestDestination.Stats.route) {
-                val statsViewModel: StatsViewModel = viewModel(
-                    factory = StatsViewModel.Factory(
-                        workoutRepository = appContainer.workoutRepository,
-                    )
-                )
+                val statsViewModel: StatsViewModel = viewModel {
+                    StatsViewModel(workoutRepository = appContainer.workoutRepository)
+                }
                 StatsScreen(
                     viewModel = statsViewModel,
                     onNavigateUp = { navController.navigateUp() },
@@ -146,12 +150,12 @@ fun FitQuestNavHost(
                 val workoutId = backStackEntry.arguments?.getLong(
                     FitQuestDestination.WorkoutDetail.WORKOUT_ID_ARG
                 ) ?: 0L
-                val workoutDetailViewModel: WorkoutDetailViewModel = viewModel(
-                    factory = WorkoutDetailViewModel.Factory(
+                val workoutDetailViewModel: WorkoutDetailViewModel = viewModel {
+                    WorkoutDetailViewModel(
                         workoutId = workoutId,
                         workoutRepository = appContainer.workoutRepository,
                     )
-                )
+                }
                 WorkoutDetailScreen(
                     viewModel = workoutDetailViewModel,
                     onBack = { navController.navigateUp() },
@@ -164,22 +168,20 @@ fun FitQuestNavHost(
                 )
             }
             composable(FitQuestDestination.Settings.route) {
-                val settingsViewModel: SettingsViewModel = viewModel(
-                    factory = SettingsViewModel.Factory(
+                val settingsViewModel: SettingsViewModel = viewModel {
+                    SettingsViewModel(
                         userSettingsRepository = appContainer.userSettingsRepository,
                         goalRepository = appContainer.goalRepository,
                     )
-                )
+                }
                 SettingsScreen(viewModel = settingsViewModel)
             }
             composable(FitQuestDestination.Track.route) {
-                val trackViewModel: TrackViewModel = viewModel(
-                    factory = TrackViewModel.Factory()
-                )
+                val trackViewModel: TrackViewModel = viewModel()
                 TrackScreen(
                     initialSport = Sport.Walking,
                     viewModel = trackViewModel,
-                    previewLocationProvider = appContainer.previewLocationProvider,
+                    fusedLocationClient = appContainer.fusedLocationClient,
                 )
             }
         }

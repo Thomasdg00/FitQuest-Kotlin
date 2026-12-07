@@ -7,6 +7,11 @@ import com.univpm.fitquest.data.remote.OpenMeteoApi
 import com.univpm.fitquest.data.remote.toDailyForecasts
 import com.univpm.fitquest.domain.model.WeatherForecastResult
 
+/**
+ * Recupera le previsioni meteo giornaliere (3 giorni) da Open-Meteo tramite Retrofit
+ * e traduce la risposta o eventuali errori di rete/parsing in un [WeatherForecastResult]
+ * sicuro da consumare direttamente nella UI.
+ */
 class WeatherRepository(
     private val api: OpenMeteoApi,
 ) {

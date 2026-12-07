@@ -10,15 +10,14 @@ import java.time.ZoneId
 class WorkoutStatsTest {
     private val zoneId = ZoneId.of("UTC")
     @Test
-    fun weeklyDistanceTotalsIncludeOnlyCompletedWorkoutsFromCurrentWeek() {
+    fun weeklyDistanceTotalsIncludeOnlyWorkoutsFromCurrentWeek() {
         val now = timestamp("2026-06-03", 12)
         val workouts = listOf(
-            workout(Sport.Walking, "2026-06-01", 1_000.0, completed = true),
-            workout(Sport.Walking, "2026-05-31", 9_000.0, completed = true),
-            workout(Sport.Running, "2026-06-02", 2_500.0, completed = true),
-            workout(Sport.Walking, "2026-06-03", 2_000.0, completed = true, hour = 12),
-            workout(Sport.Walking, "2026-06-03", 8_000.0, completed = true, hour = 13),
-            workout(Sport.Cycling, "2026-06-02", 8_000.0, completed = false),
+            workout(Sport.Walking, "2026-06-01", 1_000.0),
+            workout(Sport.Walking, "2026-05-31", 9_000.0),
+            workout(Sport.Running, "2026-06-02", 2_500.0),
+            workout(Sport.Walking, "2026-06-03", 2_000.0, hour = 12),
+            workout(Sport.Walking, "2026-06-03", 8_000.0, hour = 13),
         )
 
         val totals = weeklyDistanceMetersBySport(workouts, now, zoneId)
@@ -32,18 +31,17 @@ class WorkoutStatsTest {
     fun monthlyTrendGroupsBoundariesAndFiltersInvalidWorkouts() {
         val now = timestamp("2026-06-30", 12)
         val workouts = listOf(
-            workout(Sport.Walking, "2026-06-07", 1_000.0, completed = true),
-            workout(Sport.Running, "2026-06-07", 2_000.0, completed = true),
-            workout(Sport.Cycling, "2026-06-08", 4_000.0, completed = true),
-            workout(Sport.Walking, "2026-06-14", 500.0, completed = true),
-            workout(Sport.Running, "2026-06-15", 1_500.0, completed = true),
-            workout(Sport.Cycling, "2026-06-28", 2_800.0, completed = true),
-            workout(Sport.Walking, "2026-06-29", 2_900.0, completed = true),
-            workout(Sport.Running, "2026-06-30", 100.0, completed = true),
-            workout(Sport.Cycling, "2026-06-01", 99_000.0, completed = false),
-            workout(Sport.Walking, "2026-05-31", 99_000.0, completed = true),
-            workout(Sport.Walking, "2026-06-30", 99_000.0, completed = true, hour = 13),
-            workout(Sport.Walking, "2026-07-01", 99_000.0, completed = true),
+            workout(Sport.Walking, "2026-06-07", 1_000.0),
+            workout(Sport.Running, "2026-06-07", 2_000.0),
+            workout(Sport.Cycling, "2026-06-08", 4_000.0),
+            workout(Sport.Walking, "2026-06-14", 500.0),
+            workout(Sport.Running, "2026-06-15", 1_500.0),
+            workout(Sport.Cycling, "2026-06-28", 2_800.0),
+            workout(Sport.Walking, "2026-06-29", 2_900.0),
+            workout(Sport.Running, "2026-06-30", 100.0),
+            workout(Sport.Walking, "2026-05-31", 99_000.0),
+            workout(Sport.Walking, "2026-06-30", 99_000.0, hour = 13),
+            workout(Sport.Walking, "2026-07-01", 99_000.0),
         )
 
         val trend = monthlyDistanceTrend(workouts, now, zoneId)
@@ -56,8 +54,8 @@ class WorkoutStatsTest {
     fun monthlyTrendIncludesCurrentZeroSegmentAndOmitsFutureSegments() {
         val trend = monthlyDistanceTrend(
             workouts = listOf(
-                workout(Sport.Walking, "2026-06-01", 1_000.0, completed = true),
-                workout(Sport.Running, "2026-06-29", 9_000.0, completed = true),
+                workout(Sport.Walking, "2026-06-01", 1_000.0),
+                workout(Sport.Running, "2026-06-29", 9_000.0),
             ),
             nowMillis = timestamp("2026-06-23", 12),
             zoneId = zoneId,
@@ -78,13 +76,11 @@ class WorkoutStatsTest {
         sport: Sport,
         date: String,
         distanceMeters: Double,
-        completed: Boolean,
         hour: Int = 9,
     ) = WorkoutEntity(
         sport = sport.routeValue,
         startedAtMillis = timestamp(date, hour),
         distanceMeters = distanceMeters,
-        isCompleted = completed,
     )
 
     private fun timestamp(date: String, hour: Int): Long = LocalDate.parse(date)

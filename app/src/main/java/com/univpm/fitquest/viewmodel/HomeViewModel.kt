@@ -5,7 +5,6 @@ import android.content.Context
 import android.location.Geocoder
 import android.location.Location
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.google.android.gms.location.FusedLocationProviderClient
 import com.univpm.fitquest.data.local.entity.GoalEntity
@@ -67,6 +66,11 @@ private fun buildHomeUiState(
     )
 }
 
+/**
+ * ViewModel della schermata Home: combina reattivamente gli allenamenti salvati (per calcolare
+ * il progresso settimanale per sport e l'ultimo percorso), gli obiettivi settimanali e le
+ * previsioni meteo basate sull'ultima posizione nota del dispositivo.
+ */
 class HomeViewModel(
     private val workoutRepository: WorkoutRepository,
     private val goalRepository: GoalRepository,
@@ -75,6 +79,10 @@ class HomeViewModel(
     private val context: Context,
 ) : ViewModel() {
 
+    /**
+     * Pipeline reattiva principale: osserva gli allenamenti, carica i punti GPS dell'ultimo
+     * allenamento (se presente) e combina il risultato con meteo e obiettivi settimanali.
+     */
     @OptIn(ExperimentalCoroutinesApi::class)
     val uiState: StateFlow<HomeUiState> = workoutRepository.observeWorkouts()
         .flatMapLatest { workouts ->
@@ -107,6 +115,11 @@ class HomeViewModel(
             initialValue = HomeUiState(),
         )
 
+    /**
+     * Legge l'ultima posizione nota via FusedLocationProviderClient; se disponibile, interroga
+     * Open-Meteo e fa reverse geocoding con [Geocoder] (su [Dispatchers.IO]) per mostrare il nome
+     * della città. Emette un singolo risultato e chiude il [callbackFlow].
+     */
     @SuppressLint("MissingPermission")
     private fun forecastForCurrentLocation(): Flow<Pair<WeatherForecastResult, String?>> = callbackFlow {
         fusedLocationClient.lastLocation
@@ -134,18 +147,5 @@ class HomeViewModel(
                 close()
             }
         awaitClose { }
-    }
-
-    class Factory(
-        private val workoutRepository: WorkoutRepository,
-        private val goalRepository: GoalRepository,
-        private val weatherRepository: WeatherRepository,
-        private val fusedLocationClient: FusedLocationProviderClient,
-        private val context: Context,
-    ) : ViewModelProvider.Factory {
-        @Suppress("UNCHECKED_CAST")
-        override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return HomeViewModel(workoutRepository, goalRepository, weatherRepository, fusedLocationClient, context) as T
-        }
     }
 }

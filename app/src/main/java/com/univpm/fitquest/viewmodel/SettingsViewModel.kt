@@ -1,7 +1,6 @@
 package com.univpm.fitquest.viewmodel
 
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.univpm.fitquest.data.local.entity.GoalEntity
 import com.univpm.fitquest.data.local.entity.UserSettingsEntity
@@ -23,6 +22,10 @@ data class SettingsUiState(
     },
 )
 
+/**
+ * ViewModel delle impostazioni: osserva peso corporeo, tema e obiettivi settimanali da Room.
+ * All'avvio inizializza eventuali record mancanti con i valori predefiniti.
+ */
 class SettingsViewModel(
     private val userSettingsRepository: UserSettingsRepository,
     private val goalRepository: GoalRepository,
@@ -64,6 +67,9 @@ class SettingsViewModel(
         }
     }
 
+    /**
+     * Salva il peso corporeo dopo una validazione difensiva del range (20..300 kg, fallback 70 kg).
+     */
     fun saveBodyWeight(weightKg: Double) {
         viewModelScope.launch {
             userSettingsRepository.updateBodyWeight(
@@ -91,16 +97,6 @@ class SettingsViewModel(
                     )
                 )
             }
-        }
-    }
-
-    class Factory(
-        private val userSettingsRepository: UserSettingsRepository,
-        private val goalRepository: GoalRepository,
-    ) : ViewModelProvider.Factory {
-        @Suppress("UNCHECKED_CAST")
-        override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return SettingsViewModel(userSettingsRepository, goalRepository) as T
         }
     }
 }

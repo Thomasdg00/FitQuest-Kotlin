@@ -1,7 +1,6 @@
 package com.univpm.fitquest.viewmodel
 
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.univpm.fitquest.data.local.entity.WorkoutEntity
 import com.univpm.fitquest.data.repository.WorkoutRepository
@@ -24,13 +23,4 @@ class HistoryViewModel(
             started = SharingStarted.WhileSubscribed(5_000),
             initialValue = HistoryUiState()
         )
-
-    class Factory(
-        private val workoutRepository: WorkoutRepository
-    ) : ViewModelProvider.Factory {
-        @Suppress("UNCHECKED_CAST")
-        override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return HistoryViewModel(workoutRepository) as T
-        }
-    }
 }

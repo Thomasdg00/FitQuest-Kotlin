@@ -2,7 +2,15 @@ package com.univpm.fitquest.tracking.calories
 
 import com.univpm.fitquest.domain.model.Sport
 
+/**
+ * Calcola una stima delle chilocalorie bruciate usando la formula standard MET:
+ * `kcal = MET(sport, velocitàMedia) * pesoKg * durataInOre`.
+ * Se il peso non è valido o fuori dal range 20..300 kg usa un default di 70 kg.
+ */
 object MetCalorieCalculator {
+    /**
+     * Restituisce le kcal stimate per la durata attiva e distanza fornite (0.0 se durata <= 0).
+     */
     fun estimateKcal(
         sport: Sport,
         activeDurationMillis: Long,

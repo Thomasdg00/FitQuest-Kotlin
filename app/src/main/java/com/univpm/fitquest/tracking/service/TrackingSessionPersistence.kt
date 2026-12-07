@@ -4,6 +4,10 @@ import com.univpm.fitquest.data.local.entity.RoutePointEntity
 import com.univpm.fitquest.data.local.entity.WorkoutEntity
 import com.univpm.fitquest.domain.model.Sport
 
+/**
+ * Converte i dati aggregati della sessione in una [WorkoutEntity] pronta per Room,
+ * sanitizzando eventuali valori negativi e calcolando la velocità media in m/s.
+ */
 fun buildTrackedWorkoutEntity(
     sport: Sport,
     startedAtMillis: Long,
@@ -32,10 +36,13 @@ fun buildTrackedWorkoutEntity(
         caloriesKcal = caloriesKcal.coerceAtLeast(0.0),
         elevationGainMeters = elevationGainMeters.coerceAtLeast(0.0),
         elevationLossMeters = elevationLossMeters.coerceAtLeast(0.0),
-        isCompleted = true,
     )
 }
 
+/**
+ * Trasforma la lista di punti GPS in memoria in [RoutePointEntity] ordinate per [sequenceIndex],
+ * preservando l'ordine del percorso per il disegno su mappa e i grafici di dettaglio.
+ */
 fun List<InMemoryRoutePoint>.toRoutePointEntities(workoutId: Long): List<RoutePointEntity> {
     return mapIndexed { index, point ->
         RoutePointEntity(

@@ -1,7 +1,6 @@
 package com.univpm.fitquest.viewmodel
 
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.univpm.fitquest.data.local.entity.RoutePointEntity
 import com.univpm.fitquest.data.local.entity.WorkoutEntity
@@ -29,6 +28,10 @@ sealed interface WorkoutDetailEvent {
     data object DeleteFailed : WorkoutDetailEvent
 }
 
+/**
+ * ViewModel del dettaglio allenamento: combina l'entità workout, i suoi punti GPS (usati per mappa
+ * e grafici) e lo stato di eliminazione. Gli esiti one-shot della cancellazione sono emessi su [events].
+ */
 class WorkoutDetailViewModel(
     private val workoutId: Long,
     private val workoutRepository: WorkoutRepository,
@@ -54,6 +57,10 @@ class WorkoutDetailViewModel(
         initialValue = WorkoutDetailUiState(),
     )
 
+    /**
+     * Elimina l'allenamento da Room (i punti GPS collegati vengono rimossi automaticamente via
+     * `ON DELETE CASCADE`) ed emette [WorkoutDetailEvent.WorkoutDeleted] o [WorkoutDetailEvent.DeleteFailed].
+     */
     fun deleteWorkout() {
         if (deleteState.value) return
 
@@ -71,16 +78,6 @@ class WorkoutDetailViewModel(
                     WorkoutDetailEvent.DeleteFailed
                 }
             )
-        }
-    }
-
-    class Factory(
-        private val workoutId: Long,
-        private val workoutRepository: WorkoutRepository,
-    ) : ViewModelProvider.Factory {
-        @Suppress("UNCHECKED_CAST")
-        override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return WorkoutDetailViewModel(workoutId, workoutRepository) as T
         }
     }
 }

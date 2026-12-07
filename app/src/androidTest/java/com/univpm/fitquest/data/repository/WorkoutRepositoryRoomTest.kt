@@ -95,7 +95,6 @@ class WorkoutRepositoryRoomTest {
         endedAtMillis = 61_000L,
         durationMillis = 60_000L,
         distanceMeters = 100.0,
-        isCompleted = true,
     )
 
     private fun routePoints(): List<RoutePointEntity> = listOf(

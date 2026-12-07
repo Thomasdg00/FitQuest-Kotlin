@@ -13,19 +13,19 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class TrackingNotificationHelperTest {
     @Test
-    fun failedSaveNotificationHasItalianDistinctRetryAndDiscardActions() {
+    fun runningNotificationHasItalianDistinctPauseAndStopActions() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val notification = TrackingNotificationHelper(context).buildNotification(
             TrackingServiceState(
-                lifecycleState = TrackingLifecycleState.SaveFailed,
+                lifecycleState = TrackingLifecycleState.Running,
                 sport = Sport.Running,
             ),
         )
 
         assertEquals("Tracking FitQuest attivo", notification.extras.getCharSequence(Notification.EXTRA_TITLE))
         assertEquals(2, notification.actions.size)
-        assertEquals(context.getString(R.string.track_retry_save), notification.actions[0].title)
-        assertEquals(context.getString(R.string.track_discard_workout), notification.actions[1].title)
+        assertEquals(context.getString(R.string.pause), notification.actions[0].title)
+        assertEquals(context.getString(R.string.stop), notification.actions[1].title)
         assertNotEquals(notification.actions[0].actionIntent, notification.actions[1].actionIntent)
     }
 }

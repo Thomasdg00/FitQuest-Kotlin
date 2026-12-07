@@ -19,7 +19,6 @@ import com.google.android.gms.location.LocationRequest
 import com.google.android.gms.location.LocationResult
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
-import com.google.android.gms.tasks.CancellationTokenSource
 import com.univpm.fitquest.FitQuestApplication
 import com.univpm.fitquest.R
 import com.univpm.fitquest.domain.model.Sport
@@ -34,6 +33,14 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/**
+ * Foreground Service che gestisce l'intero ciclo di vita di una sessione di allenamento:
+ * riceve aggiornamenti GPS continui da FusedLocationProviderClient, calcola in tempo reale
+ * durata attiva, distanza, velocità, dislivello e calorie (MET), aggiorna la notifica
+ * persistente e salva l'allenamento completo con il percorso su Room allo stop.
+ *
+ * Lo stato corrente viene pubblicato verso la UI tramite [TrackingServiceController].
+ */
 class TrackingService : Service() {
     private lateinit var fusedLocationClient: FusedLocationProviderClient
     private lateinit var notificationHelper: TrackingNotificationHelper
@@ -43,21 +50,17 @@ class TrackingService : Service() {
     private val workoutRepository by lazy {
         appContainer.workoutRepository
     }
-    private val workoutSaveCoordinator by lazy {
-        WorkoutSaveCoordinator(workoutRepository)
-    }
     private val userSettingsRepository by lazy {
         appContainer.userSettingsRepository
     }
     private val serviceJob = SupervisorJob()
     private val serviceScope = CoroutineScope(serviceJob + Dispatchers.Main.immediate)
     private val routePoints = mutableListOf<InMemoryRoutePoint>()
-    private val sessionStateMachine = TrackingSessionStateMachine()
-    private val locationGuard = TrackingLocationGuard()
 
     private var currentState = TrackingServiceState()
     private var sessionStartedAtMillis: Long? = null
     private var lastAcceptedLocation: Location? = null
+    private var hasLocationBaseline: Boolean = false
     private var activeStartedAtElapsedRealtime: Long? = null
     private var accumulatedElapsedMillis: Long = 0L
     private var elapsedTicker: Job? = null
@@ -65,8 +68,6 @@ class TrackingService : Service() {
     private var elevationGainMeters: Double = 0.0
     private var elevationLossMeters: Double = 0.0
     private var saveJob: Job? = null
-    private var activeOneShotLocationRequest: CancellationTokenSource? = null
-    private var oneShotLocationTimeout: Job? = null
     private var activeLocationCallback: LocationCallback? = null
 
     override fun onCreate() {
@@ -82,8 +83,6 @@ class TrackingService : Service() {
             ACTION_PAUSE -> pauseTracking()
             ACTION_RESUME -> resumeTracking()
             ACTION_STOP -> stopTracking()
-            ACTION_RETRY_SAVE -> retrySave()
-            ACTION_DISCARD_FAILED_SAVE -> discardFailedSave()
         }
         return START_NOT_STICKY
     }
@@ -91,7 +90,7 @@ class TrackingService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
-        locationGuard.invalidateSession()
+        hasLocationBaseline = false
         stopLocationUpdates()
         elapsedTicker?.cancel()
         serviceJob.cancel()
@@ -101,9 +100,14 @@ class TrackingService : Service() {
         super.onDestroy()
     }
 
+    /**
+     * Avvia una nuova sessione di tracking: verifica i permessi, azzera i contatori,
+     * promuove il servizio in foreground con notifica persistente, carica il peso utente
+     * per la stima MET e attiva ticker del timer e aggiornamenti GPS.
+     */
     private fun startTracking(intent: Intent) {
-        if (!sessionStateMachine.beginStart()) return
-        locationGuard.onStart()
+        if (currentState.lifecycleState != TrackingLifecycleState.Idle) return
+        hasLocationBaseline = false
         stopLocationUpdates()
 
         if (!canStartForegroundTracking()) {
@@ -121,7 +125,7 @@ class TrackingService : Service() {
 
         val sport = Sport.fromRouteValue(intent.getStringExtra(EXTRA_SPORT))
         currentState = TrackingServiceState(
-            lifecycleState = sessionStateMachine.lifecycleState,
+            lifecycleState = TrackingLifecycleState.Running,
             sport = sport,
         )
         TrackingServiceController.updateState(currentState)
@@ -132,9 +136,14 @@ class TrackingService : Service() {
         startLocationUpdates()
     }
 
+    /**
+     * Mette in pausa la sessione: consolida il tempo trascorso in [accumulatedElapsedMillis],
+     * ferma gli aggiornamenti GPS e azzera [hasLocationBaseline] così alla ripresa non verrà
+     * sommata come distanza lo spostamento avvenuto durante la pausa.
+     */
     private fun pauseTracking() {
-        if (!sessionStateMachine.pause()) return
-        locationGuard.invalidateSession()
+        if (currentState.lifecycleState != TrackingLifecycleState.Running) return
+        hasLocationBaseline = false
 
         activeStartedAtElapsedRealtime?.let { startedAt ->
             accumulatedElapsedMillis += SystemClock.elapsedRealtime() - startedAt
@@ -142,24 +151,27 @@ class TrackingService : Service() {
         activeStartedAtElapsedRealtime = null
         stopLocationUpdates()
         currentState = currentState.copy(
-            lifecycleState = sessionStateMachine.lifecycleState,
+            lifecycleState = TrackingLifecycleState.Paused,
             elapsedMillis = accumulatedElapsedMillis,
         )
         publishState(updateNotification = true)
     }
 
+    /**
+     * Riprende una sessione in pausa riavviando il cronometro (da [SystemClock.elapsedRealtime]),
+     * il ticker e il listener GPS.
+     */
     private fun resumeTracking() {
-        if (sessionStateMachine.lifecycleState != TrackingLifecycleState.Paused) return
+        if (currentState.lifecycleState != TrackingLifecycleState.Paused) return
         if (!hasForegroundLocationPermission()) {
             stopWithError(getString(R.string.tracking_error_location_missing))
             return
         }
-        if (!sessionStateMachine.resume()) return
-        locationGuard.invalidateSession()
+        hasLocationBaseline = false
 
         activeStartedAtElapsedRealtime = SystemClock.elapsedRealtime()
         currentState = currentState.copy(
-            lifecycleState = sessionStateMachine.lifecycleState,
+            lifecycleState = TrackingLifecycleState.Running,
             errorMessage = null,
         )
         publishState(updateNotification = true)
@@ -167,27 +179,26 @@ class TrackingService : Service() {
         startLocationUpdates()
     }
 
+    /**
+     * Termina la sessione attiva, costruisce [WorkoutEntity] e la lista dei punti GPS,
+     * li salva in una transazione Room su [Dispatchers.IO] e arresta il foreground service.
+     * In caso di errore di salvataggio ferma comunque il servizio pubblicando l'errore in UI.
+     */
     private fun stopTracking() {
-        when (sessionStateMachine.lifecycleState) {
+        when (currentState.lifecycleState) {
             TrackingLifecycleState.Idle -> {
                 stopSelf()
                 return
             }
+            TrackingLifecycleState.Stopping -> return
             TrackingLifecycleState.Running,
             TrackingLifecycleState.Paused,
             -> Unit
-            TrackingLifecycleState.Stopping,
-            TrackingLifecycleState.SaveFailed,
-            -> return
         }
 
         val sport = currentState.sport
-        if (sport == null) {
-            stopWithError(getString(R.string.tracking_error_missing_start_data))
-            return
-        }
         val startedAtMillis = sessionStartedAtMillis
-        if (startedAtMillis == null) {
+        if (sport == null || startedAtMillis == null) {
             stopWithError(getString(R.string.tracking_error_missing_start_data))
             return
         }
@@ -196,14 +207,14 @@ class TrackingService : Service() {
             stopWithError(getString(R.string.tracking_error_too_short))
             return
         }
+        if (saveJob?.isActive == true) return
 
-        val request = CompletedWorkoutSaveRequest(
+        val workout = buildTrackedWorkoutEntity(
             sport = sport,
             startedAtMillis = startedAtMillis,
             endedAtMillis = System.currentTimeMillis(),
             durationMillis = durationMillis,
             distanceMeters = currentState.distanceMeters,
-            routeSnapshot = routePoints.toList(),
             caloriesKcal = MetCalorieCalculator.estimateKcal(
                 sport = sport,
                 activeDurationMillis = durationMillis,
@@ -213,52 +224,22 @@ class TrackingService : Service() {
             elevationGainMeters = currentState.elevationGainMeters,
             elevationLossMeters = currentState.elevationLossMeters,
         )
-        if (!sessionStateMachine.beginStop(request)) return
-        locationGuard.invalidateSession()
+        val routeEntities = routePoints.toRoutePointEntities(workoutId = 0L)
 
+        hasLocationBaseline = false
         stopLocationUpdates()
         elapsedTicker?.cancel()
         currentState = currentState.copy(
-            lifecycleState = sessionStateMachine.lifecycleState,
+            lifecycleState = TrackingLifecycleState.Stopping,
             elapsedMillis = durationMillis,
         )
         publishState(updateNotification = true)
-        launchSave(request)
-    }
-
-    private fun retrySave() {
-        if (saveJob?.isActive == true) return
-
-        val request = sessionStateMachine.beginRetry() ?: return
-        currentState = currentState.copy(
-            lifecycleState = sessionStateMachine.lifecycleState,
-            errorMessage = null,
-        )
-        publishState(updateNotification = true)
-        launchSave(request)
-    }
-
-    private fun discardFailedSave() {
-        if (!sessionStateMachine.beginDiscardFailedSave()) return
-
-        locationGuard.invalidateSession()
-        stopLocationUpdates()
-        elapsedTicker?.cancel()
-        clearSession()
-        currentState = TrackingServiceState()
-        TrackingServiceController.updateState(currentState)
-        stopForeground(STOP_FOREGROUND_REMOVE)
-        stopSelf()
-    }
-
-    private fun launchSave(request: CompletedWorkoutSaveRequest) {
-        if (saveJob?.isActive == true) return
 
         saveJob = serviceScope.launch {
             try {
-                workoutSaveCoordinator.saveCompletedWorkout(request)
-                if (!sessionStateMachine.onSaveSucceeded()) return@launch
-
+                withContext(Dispatchers.IO) {
+                    workoutRepository.saveWorkout(workout, routeEntities)
+                }
                 clearSession()
                 currentState = TrackingServiceState()
                 TrackingServiceController.updateState(currentState)
@@ -267,22 +248,15 @@ class TrackingService : Service() {
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
-                if (!sessionStateMachine.onSaveFailed()) return@launch
-
-                currentState = currentState.copy(
-                    lifecycleState = sessionStateMachine.lifecycleState,
-                    errorMessage = getString(R.string.tracking_error_save_failed),
-                )
-                publishState(updateNotification = true)
+                stopWithError(getString(R.string.tracking_error_save_failed))
             }
         }
     }
 
     private fun stopWithError(message: String) {
-        locationGuard.invalidateSession()
+        hasLocationBaseline = false
         stopLocationUpdates()
         elapsedTicker?.cancel()
-        sessionStateMachine.reset()
         clearSession()
         currentState = TrackingServiceState(errorMessage = message)
         TrackingServiceController.updateState(currentState)
@@ -294,11 +268,16 @@ class TrackingService : Service() {
         routePoints.clear()
         sessionStartedAtMillis = null
         lastAcceptedLocation = null
+        hasLocationBaseline = false
         activeStartedAtElapsedRealtime = null
         accumulatedElapsedMillis = 0L
         resetElevationMetrics()
     }
 
+    /**
+     * Registra il callback continuo su FusedLocationProviderClient (alta precisione,
+     * intervallo target 5s, spostamento minimo 3m) sul main looper.
+     */
     @SuppressLint("MissingPermission")
     private fun startLocationUpdates() {
         if (!hasForegroundLocationPermission()) {
@@ -306,13 +285,9 @@ class TrackingService : Service() {
             return
         }
 
-        val generation = locationGuard.generation
-        fetchInitialLocation(generation)
         val callback = object : LocationCallback() {
             override fun onLocationResult(result: LocationResult) {
-                result.locations.forEach { location ->
-                    handleLocation(location, generation)
-                }
+                result.locations.forEach(::handleLocation)
             }
         }
         activeLocationCallback = callback
@@ -324,150 +299,43 @@ class TrackingService : Service() {
         )
     }
 
-    @SuppressLint("MissingPermission")
-    private fun fetchInitialLocation(generation: Long) {
-        if (!locationGuard.allowsCallback(generation, sessionStateMachine.lifecycleState)) return
-        val cts = beginOneShotLocationRequest()
-
-        fusedLocationClient.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, cts.token)
-            .addOnSuccessListener { location ->
-                if (!finishOneShotLocationRequest(cts)) return@addOnSuccessListener
-                if (!locationGuard.allowsCallback(generation, sessionStateMachine.lifecycleState)) {
-                    return@addOnSuccessListener
-                }
-                if (location != null) {
-                    handleLocation(location, generation)
-                } else {
-                    fetchNetworkLocationFallback(generation)
-                }
-            }
-            .addOnFailureListener {
-                if (finishOneShotLocationRequest(cts)) {
-                    fetchNetworkLocationFallback(generation)
-                }
-            }
-            .addOnCanceledListener {
-                if (finishOneShotLocationRequest(cts)) {
-                    fetchNetworkLocationFallback(generation)
-                }
-            }
-    }
-
-    @SuppressLint("MissingPermission")
-    private fun fetchNetworkLocationFallback(generation: Long) {
-        if (!locationGuard.allowsCallback(generation, sessionStateMachine.lifecycleState)) return
-        val cts = beginOneShotLocationRequest()
-
-        fusedLocationClient.getCurrentLocation(Priority.PRIORITY_BALANCED_POWER_ACCURACY, cts.token)
-            .addOnSuccessListener { location ->
-                if (!finishOneShotLocationRequest(cts)) return@addOnSuccessListener
-                if (!locationGuard.allowsCallback(generation, sessionStateMachine.lifecycleState)) {
-                    return@addOnSuccessListener
-                }
-                if (location != null) {
-                    handleLocation(location, generation)
-                } else {
-                    fallbackLastLocation(generation)
-                }
-            }
-            .addOnFailureListener {
-                if (finishOneShotLocationRequest(cts)) {
-                    fallbackLastLocation(generation)
-                }
-            }
-            .addOnCanceledListener {
-                if (finishOneShotLocationRequest(cts)) {
-                    fallbackLastLocation(generation)
-                }
-            }
-    }
-
-    @SuppressLint("MissingPermission")
-    private fun fallbackLastLocation(generation: Long) {
-        if (!locationGuard.allowsCallback(generation, sessionStateMachine.lifecycleState)) return
-        fusedLocationClient.lastLocation.addOnSuccessListener { location ->
-            if (
-                location != null &&
-                locationGuard.allowsCallback(generation, sessionStateMachine.lifecycleState) &&
-                locationGuard.isCachedLocationFresh(
-                    elapsedRealtimeNanos = location.elapsedRealtimeNanos,
-                    nowElapsedRealtimeNanos = SystemClock.elapsedRealtimeNanos(),
-                )
-            ) {
-                handleLocation(location, generation)
-            }
-        }
-    }
-
     private fun stopLocationUpdates() {
-        cancelActiveOneShotLocationRequest()
         if (::fusedLocationClient.isInitialized) {
             activeLocationCallback?.let(fusedLocationClient::removeLocationUpdates)
         }
         activeLocationCallback = null
     }
 
-    private fun beginOneShotLocationRequest(): CancellationTokenSource {
-        cancelActiveOneShotLocationRequest()
-        val cts = CancellationTokenSource()
-        activeOneShotLocationRequest = cts
-        oneShotLocationTimeout = serviceScope.launch {
-            delay(ONE_SHOT_LOCATION_TIMEOUT_MS)
-            if (activeOneShotLocationRequest === cts) {
-                cts.cancel()
-            }
-        }
-        return cts
-    }
-
-    private fun finishOneShotLocationRequest(cts: CancellationTokenSource): Boolean {
-        if (activeOneShotLocationRequest !== cts) return false
-
-        activeOneShotLocationRequest = null
-        oneShotLocationTimeout?.cancel()
-        oneShotLocationTimeout = null
-        return true
-    }
-
-    private fun cancelActiveOneShotLocationRequest() {
-        val request = activeOneShotLocationRequest
-        activeOneShotLocationRequest = null
-        oneShotLocationTimeout?.cancel()
-        oneShotLocationTimeout = null
-        request?.cancel()
-    }
-
-    private fun handleLocation(location: Location, generation: Long) {
-        if (
-            !locationGuard.canAcceptSample(
-                capturedGeneration = generation,
-                lifecycleState = sessionStateMachine.lifecycleState,
-                elapsedRealtimeNanos = location.elapsedRealtimeNanos,
-            )
-        ) {
-            return
-        }
+    /**
+     * Elabora ogni campione GPS ricevuto durante lo stato [TrackingLifecycleState.Running]:
+     * 1. Scarta campioni fuori ordine temporale, con coordinate/accuratezza non valide o salti
+     *    implausibili (> 80 m/s, tipici di glitch GPS).
+     * 2. Il primo campione valido dopo start/resume funge solo da baseline (distanza delta = 0)
+     *    per evitare salti di distanza all'avvio o dopo una pausa.
+     * 3. Aggiorna percorso in memoria, dislivello positivo/negativo (filtrando micro-oscillazioni
+     *    < 1m), distanza totale, calorie stimate e pubblica lo stato verso la UI.
+     */
+    private fun handleLocation(location: Location) {
+        if (currentState.lifecycleState != TrackingLifecycleState.Running) return
+        val previous = lastAcceptedLocation
+        if (location.elapsedRealtimeNanos <= 0L) return
+        if (previous != null && location.elapsedRealtimeNanos <= previous.elapsedRealtimeNanos) return
         if (!isUsableLocation(location)) return
 
-        val lastLocation = lastAcceptedLocation.takeIf {
-            locationGuard.hasBaseline
-        }
-        val distanceDelta = lastLocation?.distanceTo(location)?.toDouble() ?: 0.0
+        val baseline = previous.takeIf { hasLocationBaseline }
+        val distanceDelta = baseline?.distanceTo(location)?.toDouble() ?: 0.0
         val altitudeMeters = if (location.hasAltitude()) location.altitude else null
         val speed = when {
             location.hasSpeed() -> location.speed
-            lastLocation != null -> calculatedSpeed(lastLocation, location, distanceDelta)
+            baseline != null -> calculatedSpeed(baseline, location, distanceDelta)
             else -> null
         }
 
-        if (lastLocation != null && isImplausibleJump(lastLocation, location, distanceDelta)) return
+        if (baseline != null && isImplausibleJump(baseline, location, distanceDelta)) return
 
-        val acceptedSample = locationGuard.acceptSample(
-            capturedGeneration = generation,
-            lifecycleState = sessionStateMachine.lifecycleState,
-            elapsedRealtimeNanos = location.elapsedRealtimeNanos,
-        ) ?: return
         lastAcceptedLocation = location
+        val hadBaseline = hasLocationBaseline
+        hasLocationBaseline = true
         routePoints += InMemoryRoutePoint(
             latitude = location.latitude,
             longitude = location.longitude,
@@ -477,10 +345,7 @@ class TrackingService : Service() {
             speedMetersPerSecond = speed,
         )
 
-
-        val prevAlt = currentState.currentAltitudeMeters.takeIf {
-            lastLocation != null
-        }
+        val prevAlt = currentState.currentAltitudeMeters.takeIf { baseline != null }
         if (altitudeMeters != null && prevAlt != null) {
             val delta = altitudeMeters - prevAlt
             if (kotlin.math.abs(delta) >= MIN_ALTITUDE_DELTA_METERS) {
@@ -489,18 +354,11 @@ class TrackingService : Service() {
             }
         }
 
-        val acceptedDistanceDelta = if (acceptedSample == AcceptedLocationSample.Movement) {
-            distanceDelta
-        } else {
-            0.0
-        }
-        val updatedDistanceMeters = currentState.distanceMeters + acceptedDistanceDelta
+        val updatedDistanceMeters = currentState.distanceMeters + if (hadBaseline) distanceDelta else 0.0
         val updatedElapsedMillis = currentElapsedMillis()
         currentState = currentState.copy(
             elapsedMillis = updatedElapsedMillis,
             distanceMeters = updatedDistanceMeters,
-            latestLatitude = location.latitude,
-            latestLongitude = location.longitude,
             currentSpeedMetersPerSecond = speed,
             currentAltitudeMeters = altitudeMeters,
             routePoints = routePoints.toList(),
@@ -515,15 +373,21 @@ class TrackingService : Service() {
         publishState(updateNotification = false)
     }
 
+    /**
+     * Verifica validità delle coordinate e soglia di accuratezza GPS:
+     * accetta una soglia più permissiva (500m) solo per il primo fix iniziale,
+     * poi richiede <= 30m durante il tracking vero e proprio.
+     */
     private fun isUsableLocation(location: Location): Boolean {
-        return isUsableLocationSample(
-            latitude = location.latitude,
-            longitude = location.longitude,
-            accuracyMeters = if (location.hasAccuracy()) location.accuracy else null,
-            isInitialFix = !locationGuard.hasBaseline,
-        )
+        val validCoords = location.latitude in -90.0..90.0 && location.longitude in -180.0..180.0
+        val maxAccuracy = if (!hasLocationBaseline) MAX_INITIAL_ACCURACY_METERS else MAX_TRACKING_ACCURACY_METERS
+        return validCoords && (!location.hasAccuracy() || location.accuracy <= maxAccuracy)
     }
 
+    /**
+     * Rileva teleport/glitch GPS controllando se la velocità media tra due punti consecutivi
+     * supera [MAX_REASONABLE_SPEED_METERS_PER_SECOND] (80 m/s ≈ 288 km/h).
+     */
     private fun isImplausibleJump(
         previous: Location,
         current: Location,
@@ -574,10 +438,15 @@ class TrackingService : Service() {
         )
     }
 
+    /**
+     * Coroutine che aggiorna il timer e ricalcola le calorie ogni secondo finché la sessione
+     * resta in stato [TrackingLifecycleState.Running], anche quando l'utente è fermo e non
+     * arrivano nuovi punti GPS.
+     */
     private fun startElapsedTicker() {
         elapsedTicker?.cancel()
         elapsedTicker = serviceScope.launch {
-            while (isActive && sessionStateMachine.lifecycleState == TrackingLifecycleState.Running) {
+            while (isActive && currentState.lifecycleState == TrackingLifecycleState.Running) {
                 val elapsedMillis = currentElapsedMillis()
                 currentState = currentState.copy(
                     elapsedMillis = elapsedMillis,
@@ -592,6 +461,10 @@ class TrackingService : Service() {
         }
     }
 
+    /**
+     * Calcola il tempo attivo totale combinando i segmenti già accumulati prima delle pause
+     * con il segmento corrente (usando [SystemClock.elapsedRealtime], immune a cambi d'orologio).
+     */
     private fun currentElapsedMillis(): Long {
         val activeMillis = activeStartedAtElapsedRealtime?.let { startedAt ->
             SystemClock.elapsedRealtime() - startedAt
@@ -634,15 +507,14 @@ class TrackingService : Service() {
         const val ACTION_PAUSE = "com.univpm.fitquest.tracking.action.PAUSE"
         const val ACTION_RESUME = "com.univpm.fitquest.tracking.action.RESUME"
         const val ACTION_STOP = "com.univpm.fitquest.tracking.action.STOP"
-        const val ACTION_RETRY_SAVE = "com.univpm.fitquest.tracking.action.RETRY_SAVE"
-        const val ACTION_DISCARD_FAILED_SAVE = "com.univpm.fitquest.tracking.action.DISCARD_FAILED_SAVE"
         const val EXTRA_SPORT = "sport"
 
         private const val NOTIFICATION_ID = 1001
         private const val LOCATION_INTERVAL_MILLIS = 5_000L
         private const val LOCATION_FASTEST_INTERVAL_MILLIS = 2_000L
-        private const val ONE_SHOT_LOCATION_TIMEOUT_MS = 5_000L
         private const val MIN_DISTANCE_METERS = 3f
+        private const val MAX_TRACKING_ACCURACY_METERS = 30f
+        private const val MAX_INITIAL_ACCURACY_METERS = 500f
         private const val MAX_REASONABLE_SPEED_METERS_PER_SECOND = 80.0
         private const val MIN_ALTITUDE_DELTA_METERS = 1.0
         private const val DEFAULT_BODY_WEIGHT_KG = 70.0

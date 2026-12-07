@@ -28,11 +28,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.univpm.fitquest.util.FormatUtils
 import java.util.Locale
-import kotlin.math.ceil
-import kotlin.math.floor
-import kotlin.math.log10
-import kotlin.math.pow
-import kotlin.math.round
 
 data class BarChartItem(
     val label: String,
@@ -88,6 +83,11 @@ fun SimpleBarChart(
     }
 }
 
+/**
+ * Grafico a linee disegnato su [Canvas] Compose con griglia e etichette sugli assi X/Y.
+ * Normalizza i punti dal dominio dei dati `[min, max]` alle coordinate pixel del Canvas
+ * (invertendo l'asse Y perché in Compose `y = 0` è in alto).
+ */
 @Composable
 fun SimpleLineChart(
     points: List<LineChartPoint>,
@@ -250,49 +250,24 @@ fun SimpleLineChart(
 }
 
 
+/**
+ * Genera [tickCount] valori equidistanti tra [minValue] e [maxValue] per gli assi del grafico.
+ * Se tutti i punti hanno lo stesso valore (`min == max`), espande l'intervallo di ±1 per evitare
+ * divisioni per zero durante la normalizzazione.
+ */
 internal fun buildChartAxisTicks(
     minValue: Double,
     maxValue: Double,
-    preferredTickCount: Int = 4,
+    tickCount: Int = 3,
 ): List<Double> {
-    val tickCount = preferredTickCount.coerceAtLeast(2)
-    val adjustedMin = if (minValue == maxValue) minValue - 1.0 else minValue
-    val adjustedMax = if (minValue == maxValue) maxValue + 1.0 else maxValue
-    val range = (adjustedMax - adjustedMin).takeIf { it > 0.0 } ?: 1.0
-    val step = niceChartStep(range / (tickCount - 1))
-    val first = floor(adjustedMin / step) * step
-    val last = ceil(adjustedMax / step) * step
-    val ticks = mutableListOf<Double>()
-    var value = first
-    while (value <= last + (step / 2.0)) {
-        ticks += normalizeChartTick(value)
-        value += step
-    }
-    return ticks
+    val count = tickCount.coerceAtLeast(2)
+    val start = if (minValue == maxValue) minValue - 1.0 else minValue
+    val end = if (minValue == maxValue) maxValue + 1.0 else maxValue
+    val step = (end - start) / (count - 1)
+    return List(count) { index -> start + step * index }
 }
-
-private fun niceChartStep(rawStep: Double): Double {
-    val exponent = floor(log10(rawStep.coerceAtLeast(0.000001)))
-    val magnitude = 10.0.pow(exponent)
-    val normalized = rawStep / magnitude
-    val niceNormalized = when {
-        normalized <= 1.0 -> 1.0
-        normalized <= 2.0 -> 2.0
-        normalized <= 5.0 -> 5.0
-        else -> 10.0
-    }
-    return niceNormalized * magnitude
-}
-
-private fun normalizeChartTick(value: Double): Double =
-    round(value * 1_000_000.0) / 1_000_000.0
-
 
 fun formatChartPace(value: Double): String {
     val totalSeconds = (value * 60.0).toInt()
-    val minutes = totalSeconds / 60
-    val seconds = totalSeconds % 60
-    return String.format(Locale.ITALIAN, "%d:%02d", minutes, seconds)
+    return String.format(Locale.ITALIAN, "%d:%02d", totalSeconds / 60, totalSeconds % 60)
 }
-
-fun formatChartMeters(value: Double): String = String.format(Locale.ITALIAN, "%.0f", value)

@@ -64,11 +64,6 @@
     <string name="resume">Riprendi</string>
     <string name="stop">Stop</string>
     <string name="track_saving_activity">Salvataggio attività...</string>
-    <string name="track_retry_save">Riprova salvataggio</string>
-    <string name="track_discard_workout">Scarta allenamento</string>
-    <string name="track_discard_confirm_title">Scartare l\'allenamento?</string>
-    <string name="track_discard_confirm_body">L\'allenamento non è stato salvato. Scartandolo, la sessione non salvata verrà eliminata definitivamente.</string>
-    <string name="track_discard_confirm">Scarta</string>
 
     <string name="history_title">Storico</string>
     <string name="history_subtitle">Allenamenti salvati su questo dispositivo.</string>
@@ -129,7 +124,6 @@
     <string name="notification_sport_active">Tracking %1$s attivo</string>
     <string name="notification_sport_paused">Tracking %1$s in pausa</string>
     <string name="notification_sport_saving">Salvataggio %1$s</string>
-    <string name="notification_sport_save_failed">Salvataggio %1$s non riuscito</string>
     <string name="notification_workout">Allenamento</string>
     <string name="notification_channel_tracking">Tracking allenamento</string>
 
@@ -137,5 +131,5 @@
     <string name="tracking_error_location_missing">Permesso di posizione mancante.</string>
     <string name="tracking_error_missing_start_data">La sessione non può essere salvata perché mancano i dati iniziali.</string>
     <string name="tracking_error_too_short">La sessione è troppo breve per essere salvata.</string>
-    <string name="tracking_error_save_failed">La sessione non può essere salvata. L’attività è ancora disponibile; riprova.</string>
+    <string name="tracking_error_save_failed">Errore durante il salvataggio della sessione.</string>
 </resources>

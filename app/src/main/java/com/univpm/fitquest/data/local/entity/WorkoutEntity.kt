@@ -18,6 +18,5 @@ data class WorkoutEntity(
     val elevationGainMeters: Double = 0.0,
     val elevationLossMeters: Double = 0.0,
     val averageSpeedMetersPerSecond: Double = 0.0,
-    val caloriesKcal: Double = 0.0,
-    val isCompleted: Boolean = false
+    val caloriesKcal: Double = 0.0
 )
